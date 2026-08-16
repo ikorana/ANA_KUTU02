@@ -1,0 +1,6 @@
+build
+mx.scratch
+!.settings
+.DS_Store
+/ESP32/
+/ESP32 kopyası/
