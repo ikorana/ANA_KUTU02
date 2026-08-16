@@ -88,26 +88,25 @@ static void timeout_proc(DALI_t* self, TIM_HandleTypeDef *htim) {
    // if (!self->is_on) return;
     if (htim->Instance == self->delayTimer->Instance) {  
         
-        static uint8_t err_val = 0;       
-        if (err_val<20) err_val++;               
-        if (err_val > 7) {
+        if (self->hat_error_counter<20) self->hat_error_counter++;
+        if (self->hat_error_counter > 7) {
             uint8_t lv = HAL_GPIO_ReadPin(self->Rx_Pin.port,self->Rx_Pin.pin);
-            //HAL_GPIO_WritePin(GPIOB, GPIO_PIN_14,lv);   
+            //HAL_GPIO_WritePin(GPIOB, GPIO_PIN_14,lv);
             if (lv==1) {
-                err_val = 0;               
+                self->hat_error_counter = 0;
                 if(self->hat_error_flag)
                   if(self->error_callback!=NULL) {
                        self->error_callback(self->channel,0);
                   }
                 self->hat_error_flag=false;
-            } else 
-              if (err_val>14) {                 
+            } else
+              if (self->hat_error_counter>14) {
                  if(self->error_callback!=NULL && !self->hat_error_flag) {
                          self->error_callback(self->channel,1);
                  }
-                self->hat_error_flag=true; 
-              }             
-        }  
+                self->hat_error_flag=true;
+              }
+        }
     }
     //Paket sonu kontrolü
     if (htim->Instance == self->rxTimer.tim->Instance) 
@@ -495,8 +494,8 @@ static void rand_addr_impl(DALI_t* self, uint8_t selector, DALI_AutoCallback_t c
     HAL_Delay(50);
 
     uint8_t sel =0xFF;
-    if (selector==1) sel = 0x00; //Tüm cihazlar
-    if (selector==2) sel = 0xFF; //Adressizler
+    if (selector==1) sel = 0xFF; //Tüm cihazlar
+    if (selector==2) sel = 0x00; //Adressizler
     if (selector==3) sel = 0xFF; //Buraya adresi degişecek cihazın adresi gelecek
 
     // Initialise (100ms içinde çift gönderim kuralı)
@@ -1180,30 +1179,30 @@ void DALI_channel_search(DALI_t *self, DALI_SearchCallback_t cb, DALI_InstanceSe
             _delay_us(self,SBEKLE);
             cmd =  (((adr<<1)|1) << 8)| QUERY_EXT_DEVICE_TYPE;
             int etyp = self->query(self,cmd,16,QUERY_TIME);
-            if (etyp==-2) {
+            if (etyp<0) {
                 _delay_us(self,SBEKLE);
                 etyp = self->query(self,cmd,16,QUERY_TIME);
             }
-            if (etyp==-2) {
+            if (etyp<0) {
                 _delay_us(self,SBEKLE);
                 etyp = self->query(self,cmd,16,QUERY_TIME);
             }
 
-            if (etyp==-1) 
+            if (etyp<0)
                  etyp = typ;
-            if (etyp==0xFE) 
+            if (etyp==0xFE)
                  etyp = typ;
             if (etyp==0xFF) etyp = typ;
-            //HML sorgulanıyor 
+            //HML sorgulanıyor
             _delay_us(self,SBEKLE);
             int h = self->query(self,(((adr<<1)|1) << 8)| QUERY_RAH,16,QUERY_TIME);
-            _delay_us(self,SBEKLE); 
+            _delay_us(self,SBEKLE);
             int m = self->query(self,(((adr<<1)|1) << 8)| QUERY_RAM,16,QUERY_TIME);
             _delay_us(self,SBEKLE);
             int l = self->query(self,(((adr<<1)|1) << 8)| QUERY_RAL,16,QUERY_TIME);
             uint32_t ra = 0x00FFFFFF;
-            if (h!=-1 || m!=-1 || l!=-1) {
-                ra=(h<<16)| (m<<8) | (l);
+            if (h>=0 && m>=0 && l>=0) {
+                ra = ((uint32_t)h<<16) | ((uint32_t)m<<8) | (uint32_t)l;
             }
             HAL_IWDG_Refresh(iwdg);
             int ins = 0;
@@ -1213,6 +1212,7 @@ void DALI_channel_search(DALI_t *self, DALI_SearchCallback_t cb, DALI_InstanceSe
                 //Instance Adedini Sor
                 cmd = (((adr<<1)|1) << 16)| (0xFE<<8) | (0x35) ;
                 ins = self->query(self,cmd,24,QUERY_TIME);
+                if (ins<0) ins = 0; // sorgu başarısız: "instance yok" say, uint8_t alana taşmasın
                 //Daha önce Tanımlanmış olan instancarı sil
                  _delay_us(self,SBEKLE);
                 if (ins>-1 && ins<16) {
@@ -1228,7 +1228,7 @@ void DALI_channel_search(DALI_t *self, DALI_SearchCallback_t cb, DALI_InstanceSe
                         _delay_us(self,SBEKLE);
                         cmd = (((adr<<1)|1) << 16)| (i<<8) | (0x86) ;
                         uint8_t ins_act = self->query(self,cmd,24,QUERY_TIME);
-                        inst.active = (ins_act==0xFF)?1:0;
+                        inst.active = (ins_act==0x01)?1:0;
 
                         if (inscb!=NULL) inscb(self->channel,inst);
                         _delay_us(self,SBEKLE); 

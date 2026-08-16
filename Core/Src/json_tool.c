@@ -8,7 +8,7 @@ bool JSON_getstring(cJSON *rt,const char *item, char *value, uint8_t len)
 {
     if (JSON_item_control(rt, item)) {
               char *tmp = (char *)cJSON_GetObjectItem(rt,item)->valuestring;
-              if (strlen(tmp)>len) return false;
+              if (strlen(tmp)>=len) return false;
               strcpy(value , tmp);
               return true; 
 	                                 } 

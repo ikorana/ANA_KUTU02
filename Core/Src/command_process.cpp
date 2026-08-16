@@ -79,6 +79,7 @@ void command_485process(char * data)
             cJSON_Delete(root);
         }
 
+        free(command);
     }
     cJSON_Delete(rcv_json);
 }
@@ -99,6 +100,12 @@ void command_process(char * data)
             stm_status_flag = true;
             JSON_getint(rcv_json,"ping",&id);
             esp_ping = id;
+
+            // ESP32'nin açılışta bildirdiği kalıcı kanal durumlarıyla is_on'u senkronla
+            uint8_t k1=0, k2=0, k3=0;
+            if (JSON_getint(rcv_json,"kanal1",&k1)) { if (k1) DALI_ON(&dali1); else DALI_OFF(&dali1); }
+            if (JSON_getint(rcv_json,"kanal2",&k2)) { if (k2) DALI_ON(&dali2); else DALI_OFF(&dali2); }
+            if (JSON_getint(rcv_json,"kanal3",&k3)) { if (k3) DALI_ON(&dali3); else DALI_OFF(&dali3); }
         }
         if (strcmp(command,"ping")==0) {
             uint8_t id=0;
@@ -107,9 +114,9 @@ void command_process(char * data)
             cJSON_AddStringToObject(root, "com", "ping");
             cJSON_AddNumberToObject(root,"id",id);
             char *data = cJSON_PrintUnformatted(root);
-            char *mm = (char *)calloc(1,strlen(data+3));
+            char *mm = (char *)calloc(1,strlen(data)+3);
             strcpy(mm,data);
-            strcat(mm,"#\n");        
+            strcat(mm,"#\n");
             HAL_UART_Transmit(&huart3, (uint8_t*)mm, (uint16_t)strlen(mm), HAL_MAX_DELAY);
             HAL_Delay(20);
             free(mm);
@@ -130,7 +137,7 @@ void command_process(char * data)
             cJSON_AddNumberToObject(root,"fout",fout);
             cJSON_AddNumberToObject(root,"fin",fin);
             char *data = cJSON_PrintUnformatted(root);
-            char *mm = (char *)calloc(1,strlen(data+3));
+            char *mm = (char *)calloc(1,strlen(data)+3);
             strcpy(mm,data);
             strcat(mm,"#\n");        
             HAL_UART_Transmit(&huart3, (uint8_t*)mm, (uint16_t)strlen(mm), HAL_MAX_DELAY);
@@ -148,9 +155,9 @@ void command_process(char * data)
             cJSON_AddStringToObject(root, "com", "identfy");
             cJSON_AddNumberToObject(root,"id",id);
             char *data = cJSON_PrintUnformatted(root);
-            char *mm = (char *)calloc(1,strlen(data+3));
+            char *mm = (char *)calloc(1,strlen(data)+3);
             strcpy(mm,data);
-            strcat(mm,"#\n");        
+            strcat(mm,"#\n");
             HAL_UART_Transmit(&huart3, (uint8_t*)mm, (uint16_t)strlen(mm), HAL_MAX_DELAY);
             HAL_Delay(20);
             free(mm);
@@ -173,7 +180,7 @@ void command_process(char * data)
 
             if (pin>4) {
                 //printf("EK KUTU GIDEN %s\n",data);
-                char *mm = (char *)calloc(1,strlen(data+3));
+                char *mm = (char *)calloc(1,strlen(data)+3);
                 strcpy(mm,data);
                 strcat(mm,"#\n");
                 HAL_UART_Transmit(&huart3, (uint8_t*)mm, (uint16_t)strlen(mm), HAL_MAX_DELAY);
@@ -265,6 +272,7 @@ void command_process(char * data)
             cJSON_Delete(root);
         }
 
+        free(command);
     }
     cJSON_Delete(rcv_json);
 
@@ -338,6 +346,7 @@ void queryAndResponse(void)
         if (dali1.hat_error_flag) ret |= (1<<0);
         if (dali2.hat_error_flag) ret |= (1<<1);
         if (dali3.hat_error_flag) ret |= (1<<2);
+        ret &= dali_active_mask();
         cJSON *root = cJSON_CreateObject();
         cJSON_AddStringToObject(root, "com", "response");
         cJSON_AddNumberToObject(root,"A0",ret);

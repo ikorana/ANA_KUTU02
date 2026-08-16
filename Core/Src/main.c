@@ -156,9 +156,16 @@ uint8_t is_channel_error(uint8_t hat_error, uint8_t chn) {
     }
 }
 
+// Kapalı (is_on==false) kanallar hat hatasına dahil edilmez: kullanıcı bir
+// DALI hattını kapattığında o hattın arızası artık raporlanmamalı.
+uint8_t dali_active_mask(void)
+{
+    return (dali1.is_on?(1<<0):0) | (dali2.is_on?(1<<1):0) | (dali3.is_on?(1<<2):0);
+}
+
 void DaliErrorCallback(uint8_t chn, uint8_t err)
 {
-  
+
   if (err==3) {
                 //printf("Package ERR:3 Kanal:%d\r\n",chn);
                 //Hatalı paket var. Paketi attım
@@ -169,10 +176,9 @@ void DaliErrorCallback(uint8_t chn, uint8_t err)
       } else {
           hat_error &= ~(1 << (chn-1));
       }
-    //açık Kanallar için mask oluştur 
-    uint8_t mask = dali1.is_on?(1<<0):0 | dali2.is_on?(1<<1):0 | dali3.is_on?(1<<2):0;
-    printf("{\"com\":\"hat_error\",\"data\":%d}\r\n",hat_error);
-    if ((mask&hat_error)>0) {
+    uint8_t reported_error = hat_error & dali_active_mask();
+    printf("{\"com\":\"hat_error\",\"data\":%d}\r\n",reported_error);
+    if (reported_error>0) {
         HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin,1);
     } else {
         HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin,0);
@@ -355,6 +361,10 @@ int main(void)
 
   Start_Flag = true;
 
+  // STM32 (yeniden) başladı: ESP32'ye haber ver ki kanal durumlarını
+  // (stm_status içindeki kanal1/2/3) tekrar göndersin.
+  printf("{\"com\":\"stm_boot\"}\r\n");
+
   /*
    const char data[100]="123456789012345#";
   while (1) {
@@ -448,11 +458,10 @@ int main(void)
     } 
     if (Late_Process_Flag) {
       Late_Process_Flag = false;
-      hat_error = 0;
       hat_error = (dali1.hat_error_flag ? (1 << 0) : 0) |
               (dali2.hat_error_flag ? (1 << 1) : 0) |
               (dali3.hat_error_flag ? (1 << 2) : 0);
-      printf("{\"com\":\"hat_error\",\"data\":%d}\r\n",hat_error);
+      printf("{\"com\":\"hat_error\",\"data\":%d}\r\n",hat_error & dali_active_mask());
     }
     
     /* USER CODE END WHILE */
