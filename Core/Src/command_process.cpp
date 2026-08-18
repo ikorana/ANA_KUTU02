@@ -49,6 +49,13 @@ void command_485process(char * data)
             printf("%s&\r\n",data);
         }
 
+        // ROLE1'in "rl1_" önekli tüm komutları: içeriğine bakmadan olduğu
+        // gibi ESP32'ye ilet. Yeni bir rl1_ komutu eklemek burada değişiklik
+        // gerektirmez.
+        if (strncmp(command,"rl1_",4)==0) {
+            printf("%s&\r\n",data);
+        }
+
         if (strcmp(command,"pong")==0) {
             uint8_t id=0;
             JSON_getint(rcv_json,"id",&id);
@@ -91,9 +98,20 @@ void command_process(char * data)
     HAL_IWDG_Refresh(&hiwdg);
     cJSON *rcv_json = cJSON_Parse(data);
     if (rcv_json != NULL) {
-        char *command = (char *)calloc(1,25);    
+        char *command = (char *)calloc(1,25);
         JSON_getstring(rcv_json,"com", command,25);
 
+        // ROLE1'in "rl1_" önekli tüm komutları: içeriğine bakmadan olduğu
+        // gibi RS485/ROLE1'e ilet. Yeni bir rl1_ komutu eklemek burada
+        // değişiklik gerektirmez.
+        if (strncmp(command,"rl1_",4)==0) {
+            char *mm = (char *)calloc(1,strlen(data)+3);
+            strcpy(mm,data);
+            strcat(mm,"#\n");
+            HAL_UART_Transmit(&huart3, (uint8_t*)mm, (uint16_t)strlen(mm), HAL_MAX_DELAY);
+            HAL_Delay(20);
+            free(mm);
+        }
 
         if (strcmp(command,"stm_status")==0) {
             uint8_t id = 0;
@@ -302,7 +320,9 @@ void InstanceSearchCallback(uint8_t chn, DALI_Instance_t ins)
         );
 }
 
-#define QUERY_RESPONSE_TIME 50000
+// bkz. dual_dali.h QUERY_TIME açıklaması: delayTimer periyodu (ARR) 50000,
+// bu değer ona eşit olursa query_imp'in bekleme döngüsü sonsuza kalabilir.
+#define QUERY_RESPONSE_TIME 49000
 
 void queryAndResponse(void)
 {

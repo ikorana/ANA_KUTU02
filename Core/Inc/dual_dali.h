@@ -14,7 +14,11 @@
 #define DALI_STOP_TIME 1666
 #define DALI_MAX_RETRIES 3
 #define DOUBLE_CMD_TIME 15000
-#define QUERY_TIME 50000
+// delayTimer'ların donanım periyodu (ARR) tam 50000 (bkz. MX_TIM14/16/17_Init).
+// QUERY_TIME bu değere eşit olursa __HAL_TIM_GET_COUNTER hiçbir zaman
+// timeout_us'a ulaşamadan sıfırlanır (auto-reload) ve query_imp'in bekleme
+// döngüsü sonsuza kalır. Periyodun güvenli biraz altında tutulmalı.
+#define QUERY_TIME 49000
 #define AU_CMD_TIME 20000
 
 typedef struct {

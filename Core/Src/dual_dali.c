@@ -36,7 +36,7 @@ static void capture_proc(DALI_t* self, TIM_HandleTypeDef *htim) {
 
     //uint8_t lv = HAL_GPIO_ReadPin(self->Rx_Pin.port, self->Rx_Pin.pin);
     //   HAL_GPIO_WritePin(GPIOB,GPIO_PIN_3,lv);
-    //if (!self->is_on) return;
+    if (!self->is_on) return;
 
     if (htim->Instance == self->rxTimer.tim->Instance && htim->Channel == self->rxTimer.active_channel) {
        uint32_t duration = HAL_TIM_ReadCapturedValue(htim, self->rxTimer.chn);
@@ -85,8 +85,8 @@ static void capture_proc(DALI_t* self, TIM_HandleTypeDef *htim) {
 // 4. Timeout Procedure (5ms dolunca çağrılır)
 static void timeout_proc(DALI_t* self, TIM_HandleTypeDef *htim) {
     //Hat kontrolü. Hat 0 da kalıyorsa hat error verilmeli
-   // if (!self->is_on) return;
-    if (htim->Instance == self->delayTimer->Instance) {  
+    if (!self->is_on) return;
+    if (htim->Instance == self->delayTimer->Instance) {
         
         if (self->hat_error_counter<20) self->hat_error_counter++;
         if (self->hat_error_counter > 7) {
@@ -282,7 +282,9 @@ static int query_imp(DALI_t* self, uint32_t command, uint8_t bit_len, uint32_t t
     uint8_t _lp = self->is_loopback;   
     self->is_loopback = false; //Gönderdiğini alma
     self->query_flag = true;
-    if (send_impl(self,command, bit_len)!=1) return -3;    
+    if (send_impl(self,command, bit_len)!=1) {
+        return -3;
+    }    
     self->is_loopback = _lp;
     self->is_loopback = true;
 
@@ -1164,6 +1166,8 @@ void DALI_instance_search(DALI_t *self, uint8_t adr, DALI_InstanceSearchCallback
 
 void DALI_channel_search(DALI_t *self, DALI_SearchCallback_t cb, DALI_InstanceSearchCallback_t inscb)
 {
+    _delay_us(self,SBEKLE); 
+
     for (int adr=0;adr<64;adr++) {
 
         HAL_IWDG_Refresh(iwdg);
@@ -1172,6 +1176,9 @@ void DALI_channel_search(DALI_t *self, DALI_SearchCallback_t cb, DALI_InstanceSe
         if (typ<0 || typ==255) {
             typ = self->query(self,cmd,16,QUERY_TIME);
                      }
+        //if (adr==10 || adr==11 || adr==12 || adr==13 || adr==14 ) {
+        //    HAL_IWDG_Refresh(iwdg);
+        //}             
         
         if (typ==255)  typ=0x06;           
                      
@@ -1251,6 +1258,7 @@ void DALI_channel_search(DALI_t *self, DALI_SearchCallback_t cb, DALI_InstanceSe
         HAL_IWDG_Refresh(iwdg);
         _delay_us(self,40000);
     }
+    _delay_us(self,SBEKLE); 
 }
 
 
