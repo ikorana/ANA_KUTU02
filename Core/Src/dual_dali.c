@@ -1016,6 +1016,10 @@ void DALI_getCOLOR(DALI_t* self, uint8_t adr, uint8_t *val) {
 
 typedef int (*DTR_Func)(DALI_t *, uint8_t, uint8_t);
 
+// KULLANILMIYOR — hiçbir yerden çağrılmıyor (ölü kod, 24-bit çerçeve
+// kullanıyor). Gerçekte kullanılan DTR0 yazma fonksiyonu assign_DTR0'dır
+// (16-bit, aşağıda). İsimleri birbirine çok benzediği için karışıklığa yol
+// açtı, bu yüzden bilerek siliniyor gibi durmasın diye buraya not düşüldü.
 uint8_t set_DTR0(DALI_t* self, uint8_t adr, uint8_t val)
 {
     uint32_t cmd = ((0xC1) << 16)| (0x30<<8) | (val);
@@ -1070,13 +1074,13 @@ void DALI_setCOLOR(DALI_t* self, uint8_t adr, uint8_t *par, uint8_t *val) {
     int rr9 = -1;
     do {
         HAL_IWDG_Refresh(iwdg);
-        if (!safe_assign(assign_DTR0, self, adr, par[0])) return;
+        if (safe_assign(assign_DTR0, self, adr, par[0]) < 0) return;
         HAL_Delay(DELAY_TM);
 
-        if (!safe_assign(assign_DTR1, self, adr, par[1])) return;
+        if (safe_assign(assign_DTR1, self, adr, par[1]) < 0) return;
         HAL_Delay(DELAY_TM);
 
-        if (!safe_assign(assign_DTR2, self, adr, par[2])) return;
+        if (safe_assign(assign_DTR2, self, adr, par[2]) < 0) return;
         HAL_Delay(DELAY_TM); 
 
         //Bu komut gitmeden önce Enable device type 8 komutu gönderilmeli 
@@ -1084,10 +1088,15 @@ void DALI_setCOLOR(DALI_t* self, uint8_t adr, uint8_t *par, uint8_t *val) {
         self->double_send(self,kk,16); 
         HAL_Delay(DELAY_TM); 
 
+        // Doğrulama: DTR0 hâlâ az önce yazdığımız R değerini mi tutuyor?
+        // (Eskiden sabit 0x55 bekleniyordu — bu bir DALI-209 kuralı değil,
+        // spec'e uygun bir DT8 cihazı 0x98'e DTR0'ın gerçek içeriğini
+        // döner, "0x55 = başarılı" diye bir sözleşme yok; bu yüzden gerçek
+        // cihazlarda doğrulama hep "başarısız" sayılıp 3 kez tekrarlanıyordu.)
         rr9 = self->query(self,(adr<<8)|0x98, (uint8_t)16, QUERY_TIME);
-        if (rr9==0x55) break;
+        if (rr9==par[0]) break;
         retry++;
-    } while (rr9 != 0x55 && retry < 3);   
+    } while (rr9 != par[0] && retry < 3);
    }
 
    if (type==1 ) // WAF ise
@@ -1095,13 +1104,13 @@ void DALI_setCOLOR(DALI_t* self, uint8_t adr, uint8_t *par, uint8_t *val) {
     uint8_t retry = 0;
     int rr9 = -1;
     do {
-        if (!safe_assign(assign_DTR0, self, adr, par[3])) return;
+        if (safe_assign(assign_DTR0, self, adr, par[3]) < 0) return;
         HAL_Delay(DELAY_TM);
 
-        if (!safe_assign(assign_DTR1, self, adr, par[4])) return;
+        if (safe_assign(assign_DTR1, self, adr, par[4]) < 0) return;
         HAL_Delay(DELAY_TM);
 
-        if (!safe_assign(assign_DTR2, self, adr, par[5])) return;
+        if (safe_assign(assign_DTR2, self, adr, par[5]) < 0) return;
         HAL_Delay(DELAY_TM); 
 
         //Bu komut gitmeden önce Enable device type 8 komutu gönderilmeli 
@@ -1110,26 +1119,23 @@ void DALI_setCOLOR(DALI_t* self, uint8_t adr, uint8_t *par, uint8_t *val) {
         HAL_Delay(DELAY_TM); 
 
         rr9 = self->query(self,(adr<<8)|0x98, (uint8_t)16, QUERY_TIME);
-        if (rr9==0x55) break;
+        if (rr9==par[3]) break;
         retry++;
-    } while (rr9 != 0x55 && retry < 3);   
+    } while (rr9 != par[3] && retry < 3);
    }
-   
+
 
 }
 
 void DALI_getCHANNEL(DALI_t* self, uint8_t adr, uint8_t *val)
 {
-    uint16_t kk = (0xA3<<8)|0x00;
-    self->send(self,kk,16);
-    HAL_Delay(DELAY_TM);
-    //DTR0 ı sorgula
+    // QUERY COLOUR VALUE CAPABILITIES (0xF9) — doğrudan cevap veren bir
+    // sorgu, DTR0 üzerinden dolaylı okumaya gerek yok. Eskiden burada DTR0'a
+    // 0 yazılıp aynı 0x98 (QUERY CONTENT DTR0) sorgusu iki kez gönderiliyordu;
+    // bu yapısal olarak her zaman 0 dönerdi (0xF9 hiç sorulmuyordu).
     *val = 0;
-    uint8_t zz = self->query(self,(adr<<8)|0x98, (uint8_t)16, QUERY_TIME);
-    if (zz==0x00) {
-        //DTR0 a yazdık Komutu gönderecegiz
-        *val = self->query(self,(adr<<8)|0x98, (uint8_t)16, QUERY_TIME);
-    }
+    int zz = self->query(self,(adr<<8)|0xF9, (uint8_t)16, QUERY_TIME);
+    if (zz != -1) *val = (uint8_t)zz;
 }
 
 #define SBEKLE 20000
@@ -1375,6 +1381,70 @@ void DALI_setTIMER(DALI_t* self, uint8_t kanal, uint8_t *par, uint8_t *val)
 
     *val = 1;
 
+}
+
+// PIR 303 SET_GROUP0/1/2 (0x64/0x65/0x66) -- Anahtar'ın mode 1 (lokal
+// kontrol) davranışını (hedef tipi/aksiyon/hedef adresi) tek seferde
+// yazar. DALI_setTIMER ile aynı desen: her alan için önce DTR0 set edilip
+// query ile doğrulanır, sonra asıl SET_GROUPx komutu gönderilip yine
+// query ile doğrulanır.
+void DALI_setGROUPS(DALI_t* self, uint8_t kanal, uint8_t *par, uint8_t *val)
+{
+    uint8_t adr = par[0];
+    uint8_t ins = par[1];
+
+    uint8_t g0 = par[2];
+    uint8_t g1 = par[3];
+    uint8_t g2 = par[4];
+
+    *val = 0;
+
+    uint32_t cmd1=0, cmd2=0;
+    cmd1 = ((0xC1) << 16)| (0x30<<8) | (g0); //Set dtr
+    cmd2 = (((adr<<1)|1) << 16)| (0xFE<<8) | (0x36); //Query dtr
+    if (set_query(self,cmd1,cmd2)!=g0)
+      if (set_query(self,cmd1,cmd2)!=g0)
+        if (set_query(self,cmd1,cmd2)!=g0) return;
+
+    HAL_Delay(DELAY_TM);
+
+    cmd1 = (((adr<<1)|1) << 16)| (ins<<8) | (0x64); //Set group0
+    cmd2 = (((adr<<1)|1) << 16)| (ins<<8) | (0x88); //Query group0
+    if (set_query(self,cmd1,cmd2)!=g0)
+      if (set_query(self,cmd1,cmd2)!=g0)
+        if (set_query(self,cmd1,cmd2)!=g0) return;
+    HAL_Delay(DELAY_TM);
+    //----------------
+    cmd1 = ((0xC1) << 16)| (0x30<<8) | (g1); //Set dtr
+    cmd2 = (((adr<<1)|1) << 16)| (0xFE<<8) | (0x36); //Query dtr
+    if (set_query(self,cmd1,cmd2)!=g1)
+      if (set_query(self,cmd1,cmd2)!=g1)
+        if (set_query(self,cmd1,cmd2)!=g1) return;
+
+    HAL_Delay(DELAY_TM);
+
+    cmd1 = (((adr<<1)|1) << 16)| (ins<<8) | (0x65); //Set group1
+    cmd2 = (((adr<<1)|1) << 16)| (ins<<8) | (0x89); //Query group1
+    if (set_query(self,cmd1,cmd2)!=g1)
+      if (set_query(self,cmd1,cmd2)!=g1)
+        if (set_query(self,cmd1,cmd2)!=g1) return;
+    HAL_Delay(DELAY_TM);
+    //----------------
+    cmd1 = ((0xC1) << 16)| (0x30<<8) | (g2); //Set dtr
+    cmd2 = (((adr<<1)|1) << 16)| (0xFE<<8) | (0x36); //Query dtr
+    if (set_query(self,cmd1,cmd2)!=g2)
+      if (set_query(self,cmd1,cmd2)!=g2)
+        if (set_query(self,cmd1,cmd2)!=g2) return;
+
+    HAL_Delay(DELAY_TM);
+
+    cmd1 = (((adr<<1)|1) << 16)| (ins<<8) | (0x66); //Set group2
+    cmd2 = (((adr<<1)|1) << 16)| (ins<<8) | (0x8A); //Query group2
+    if (set_query(self,cmd1,cmd2)!=g2)
+      if (set_query(self,cmd1,cmd2)!=g2)
+        if (set_query(self,cmd1,cmd2)!=g2) return;
+
+    *val = 1;
 }
 
 void DALI_setMODE(DALI_t* self, uint8_t kanal, uint8_t *par, uint8_t *val)

@@ -151,6 +151,7 @@ void DALI_setFILTER(DALI_t* self,  uint8_t kanal,uint8_t *par, uint8_t *val);
 void DALI_getTIMER(DALI_t* self, uint8_t kanal, uint8_t *par, uint8_t *val);
 void DALI_setTIMER(DALI_t* self, uint8_t kanal, uint8_t *par, uint8_t *val);
 void DALI_setMODE(DALI_t* self, uint8_t kanal, uint8_t *par, uint8_t *val);
+void DALI_setGROUPS(DALI_t* self, uint8_t kanal, uint8_t *par, uint8_t *val);
 void DALI_putDEV(DALI_t* self, uint8_t kanal, uint8_t *par);
 void DALI_setgetINSTANCE(DALI_t* self, uint8_t kanal, uint8_t *par, uint8_t *ret);
 void DALI_getStatus(DALI_t* self, uint16_t comm, int *par);

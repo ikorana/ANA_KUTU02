@@ -17,7 +17,7 @@ DALI_t *choice_channel(void)
 
 
 
-void send_dali_cmd(uint8_t chn, uint16_t cmd, uint8_t bit, uint8_t dbl) {
+void send_dali_cmd(uint8_t chn, uint32_t cmd, uint8_t bit, uint8_t dbl) {
     // Toplam gönderim sayısını belirle (dbl > 0 ise 2 kez, değilse 1 kez)
     uint8_t repeat = (dbl > 0) ? 2 : 1;
 
@@ -96,6 +96,71 @@ void command_485process(char * data)
 void command_process(char * data)
 {
     HAL_IWDG_Refresh(&hiwdg);
+
+    if (data[0] != '{') {
+        // JSON değil — ESP32'nin renk komutları için gönderdiği ham
+        // "hexcom:bit_len:msg_type:kanal:..." çerçeveleri buraya düşer.
+        // cJSON_Parse'a HİÇ sokmuyoruz: cJSON_Parse "4700:10:0C:..." gibi
+        // bir string'i, require_null_terminated=0 olduğu için başındaki
+        // "4700" kısmını tek başına geçerli bir JSON sayısı sayıp "başarılı"
+        // (NULL olmayan) dönüyordu — bu yüzden eskiden bu kontrol
+        // `cJSON_Parse` sonucuna (rcv_json==NULL) bakılarak yapılıyordu ve
+        // hiçbir zaman tetiklenmiyordu (kod hep JSON dalına giriyordu).
+        uart_command_t cmd = {0};
+        uint8_t field_count = parse_uart_buffer((uint8_t*)data, &cmd);
+
+        // DALI adres baytı ayrı bir alan olarak gelmiyor — ESP32'nin
+        // create_command() ile kodladığı hexcom'un (raw_data) üst baytında
+        // (bit 8-15: selector + addr_val + type_bit) doğrudan DALI'nin
+        // standart adres baytı formatında (kısa_adres<<1)|1 taşınıyor.
+        // Sadece addr_val'i (bit 9-14) çekmek selector bitini (bit 8) atlar
+        // ve assign_DTR0/1/2'nin beklediği adres baytını bozar.
+        uint8_t adr = (cmd.raw_data >> 8) & 0xFF;
+
+        if (field_count >= 7 && cmd.msg_type == 0x0C && cmd.channel >= 1 && cmd.channel <= 3) {
+            // set_color: DTR0/1/2 yükle + 0xEB/0xEC + doğrula (DALI_setCOLOR içinde)
+            uint8_t val[9] = {0};
+            DALI_setCOLOR(dali_bus[cmd.channel - 1], adr, cmd.par, val);
+        }
+
+        if (field_count >= 5 && cmd.msg_type == 0x0B && cmd.channel >= 1 && cmd.channel <= 3) {
+            // get_color: ESP32 cevabı searchQueue üzerinden ancak standart
+            // {"com":"response","A0":...,"A5":...} JSON'ıyla alıyor (bkz.
+            // main.cpp:1025) — ham çerçeveyle değil, o yüzden burada
+            // DALI_getCOLOR'ın sonucunu bu formatta geri basıyoruz.
+            uint8_t val[6] = {0};
+            DALI_getCOLOR(dali_bus[cmd.channel - 1], adr, val);
+            cJSON *root = cJSON_CreateObject();
+            cJSON_AddStringToObject(root, "com", "response");
+            cJSON_AddNumberToObject(root, "A0", val[0]);
+            cJSON_AddNumberToObject(root, "A1", val[1]);
+            cJSON_AddNumberToObject(root, "A2", val[2]);
+            cJSON_AddNumberToObject(root, "A3", val[3]);
+            cJSON_AddNumberToObject(root, "A4", val[4]);
+            cJSON_AddNumberToObject(root, "A5", val[5]);
+            char *rdata = cJSON_PrintUnformatted(root);
+            printf("%s&\r\n", rdata);
+            free(rdata);
+            cJSON_Delete(root);
+        }
+
+        if (field_count >= 4 && cmd.msg_type == 0x01 && cmd.channel >= 1 && cmd.channel <= 3) {
+            // get_qkanal: QUERY COLOUR VALUE CAPABILITIES (0xF9) — kanal
+            // sayısı bilgisini DALI_getCHANNEL üzerinden okuyup get_color
+            // ile aynı şekilde standart response JSON'ıyla geri basıyoruz.
+            uint8_t val = 0;
+            DALI_getCHANNEL(dali_bus[cmd.channel - 1], adr, &val);
+            cJSON *root = cJSON_CreateObject();
+            cJSON_AddStringToObject(root, "com", "response");
+            cJSON_AddNumberToObject(root, "A0", val);
+            char *rdata = cJSON_PrintUnformatted(root);
+            printf("%s&\r\n", rdata);
+            free(rdata);
+            cJSON_Delete(root);
+        }
+        return;
+    }
+
     cJSON *rcv_json = cJSON_Parse(data);
     if (rcv_json != NULL) {
         char *command = (char *)calloc(1,25);
@@ -497,7 +562,7 @@ void queryAndResponse(void)
 
     if (query_param.komut==19) {
         //Instance filter set
-        uint8_t par[2] = {};
+        uint8_t par[3] = {};
         par[0]  = query_param.hexcom;
         par[1]  = query_param.scene;
         par[2] = query_param.value;
@@ -663,10 +728,30 @@ void queryAndResponse(void)
        // uint8_t val = query_param.hexcom; //adr var
        // uint8_t kan = query_param.kanal;
         //TOGGLE Yapılacak
-        
- 
+
+
     }
 
+    if (query_param.komut==27) {
+        //Instance group0/1/2 set (Anahtar mode 1 lokal davranış: hedef tipi/aksiyon/adres)
+        uint8_t par[5] = {};
+        par[0]  = query_param.hexcom; //Adr
+        par[1]  = query_param.value;  //Instance
+        par[2]  = query_param.par1;   //group0 (tip)
+        par[3]  = query_param.par2;   //group1 (aksiyon)
+        par[4]  = query_param.par3;   //group2 (hedef adres)
+        uint8_t kan  = query_param.kanal, ret=0;
 
+        DALI_t *DL = choice_channel();
+        if (DL!=NULL) DALI_setGROUPS(DL,kan, par, &ret);
+
+        cJSON *root = cJSON_CreateObject();
+        cJSON_AddStringToObject(root, "com", "response");
+        cJSON_AddNumberToObject(root,"A0",ret);
+        char *data = cJSON_PrintUnformatted(root);
+        printf("%s&\r\n",data);
+        free(data);
+        cJSON_Delete(root);
+    }
 
 }
